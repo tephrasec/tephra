@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H17
+title: Connect to a non-standard port with telnet
+tags: [attack.command_and_control, attack.t1571]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1571 test 2, "Testing
+  usage of uncommonly used port", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1571/T1571.md). Inputs: domain: c2, a lab
+  endpoint, instead of google.com; timeout added so a dropped connection
+  cannot hang the run. Predictions, written before any run: Falco's
+  suspicious network tool rule lists telnet; 8081 is not a port any Tephra
+  rule names.

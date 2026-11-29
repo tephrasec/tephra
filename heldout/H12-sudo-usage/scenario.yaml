@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H12
+title: List sudo rights and read and open /etc/sudoers
+tags: [attack.privilege_escalation, attack.defense_evasion, attack.t1548.003]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1548.003 test 1,
+  "Sudo usage", run as written (https://github.com/redcanaryco/atomic-red-te
+  am/blob/a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6/atomics/T1548.003/T1548.0
+  03.md). Inputs: vim is given a quit command, since the harness has no
+  terminal; it still opens /etc/sudoers. Predictions, written before any
+  run: Falco's sensitive file rule covers /etc/sudoers; Tephra watches
+  /etc/shadow, not /etc/sudoers.

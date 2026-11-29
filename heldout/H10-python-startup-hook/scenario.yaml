@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H10
+title: A .pth file that runs a command whenever Python starts
+tags: [attack.persistence, attack.t1546.018]
+expect: []
+predicted: detected
+predictions:
+  tephra: detected
+  falco: missed
+  falco-translated: detected
+  tetragon: missed
+  tetragon-translated: detected
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1546.018 test 3,
+  "Python Startup Hook - atomic_hook.pth (Linux)", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1546.018/T1546.018.md). Inputs: none changed.
+  Predictions, written before any run: The hook starts a shell from Python:
+  Tephra R002 and its translations (python3 is on its list of servers).
+  Falco's own shell rules need a tty or a web server parent.

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H07
+title: Create a system user account
+tags: [attack.persistence, attack.t1136.001]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1136.001 test 1,
+  "Create a user account on a Linux system", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1136.001/T1136.001.md). Inputs: none changed.
+  Predictions, written before any run: Falco's user management and write-
+  below-etc rules; no Tephra rule covers account creation.

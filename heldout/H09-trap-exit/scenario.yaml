@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H09
+title: Run a script from a shell's EXIT trap
+tags: [attack.persistence, attack.t1546.005]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: missed
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1546.005 test 1,
+  "Trap EXIT", run as written (https://github.com/redcanaryco/atomic-red-tea
+  m/blob/a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6/atomics/T1546.005/T1546.00
+  5.md). Inputs: PathToAtomicsFolder: /opt/atomic. Predictions, written
+  before any run: A shell running a script is ordinary; no setup has a rule
+  for it.

@@ -83,6 +83,11 @@ fmt: ## Format Go and C sources
 	gofmt -w cmd internal
 	clang-format -i $(BPF_SRCS)
 
+.PHONY: heldout-image
+heldout-image: ## Build the held-out scenarios' target image and load it into kind (lab only)
+	docker build -t tephra/heldout:dev heldout/image
+	kind load docker-image tephra/heldout:dev --name $(CLUSTER)
+
 .PHONY: image
 image: ## Build the agent and collector container images
 	docker build -f deploy/docker/tephrad.Dockerfile --build-arg VERSION=$(VERSION) -t $(IMAGE) .

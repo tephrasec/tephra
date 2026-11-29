@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H05
+title: Create a local account and switch to it
+tags: [attack.persistence, attack.privilege_escalation, attack.t1078.003]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1078.003 test 8,
+  "Create local account (Linux)", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1078.003/T1078.003.md). Inputs: none changed.
+  Predictions, written before any run: Falco's user management and write-
+  below-etc rules; useradd and su are on Tephra's /etc/shadow allowlist and
+  no Tephra rule covers account creation.

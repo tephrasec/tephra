@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H15
+title: Find private SSH keys and copy them out
+tags: [attack.credential_access, attack.t1552.004]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1552.004 test 2,
+  "Discover Private SSH Keys", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1552.004/T1552.004.md). Inputs: none changed;
+  the image holds a fake key for it to find. Predictions, written before any
+  run: Falco's private key search rule matches find with id_rsa; no Tephra
+  rule covers it.

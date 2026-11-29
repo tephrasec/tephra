@@ -48,6 +48,11 @@ type Scenario struct {
 	// because the rule that should catch it may not exist yet when the
 	// scenario is written.
 	Heldout bool `yaml:"heldout"`
+	// Predictions holds, for a held-out scenario of the sensor comparison
+	// (docs/comparison.md), the verdict predicted for each setup before any
+	// run: tephra, falco, falco-translated, tetragon, tetragon-translated.
+	// Predicted stays the one this harness reports for Tephra.
+	Predictions map[string]string `yaml:"predictions"`
 	// Check marks an evasion written after the fixes, to test a question
 	// they left open. It is judged like an original scenario, by its
 	// expected rules, and reported apart from both groups.
@@ -82,7 +87,7 @@ type Target struct {
 }
 
 var (
-	scenarioIDRE = regexp.MustCompile(`^[AE]\d{2}$`)
+	scenarioIDRE = regexp.MustCompile(`^[AEH]\d{2}$`)
 	ruleIDRE     = regexp.MustCompile(`^R\d{3}$`)
 )
 
@@ -101,10 +106,10 @@ func LoadScenario(dir string) (*Scenario, error) {
 	}
 	switch {
 	case !scenarioIDRE.MatchString(s.ID):
-		return nil, fmt.Errorf("%s: id %q is not A or E followed by two digits", path, s.ID)
+		return nil, fmt.Errorf("%s: id %q is not A, E or H followed by two digits", path, s.ID)
 	case s.Title == "":
 		return nil, fmt.Errorf("%s: title is missing", path)
-	case len(s.Expect) == 0:
+	case len(s.Expect) == 0 && !strings.HasPrefix(s.ID, "H"):
 		return nil, fmt.Errorf("%s: expect lists no rule", path)
 	case s.Run.Pod == "":
 		return nil, fmt.Errorf("%s: run.pod is missing", path)
@@ -119,10 +124,12 @@ func LoadScenario(dir string) (*Scenario, error) {
 	switch {
 	case strings.HasPrefix(s.ID, "E") && s.Predicted == "":
 		return nil, fmt.Errorf("%s: an evasion scenario needs predicted", path)
+	case strings.HasPrefix(s.ID, "H") && (!s.Heldout || s.Predicted == "" || len(s.Predictions) == 0):
+		return nil, fmt.Errorf("%s: a comparison held-out scenario needs heldout, predicted and predictions", path)
 	case s.Predicted != "" && s.Predicted != Detected && s.Predicted != Partial && s.Predicted != Missed:
 		return nil, fmt.Errorf("%s: predicted %q is not detected, partial or missed", path, s.Predicted)
-	case s.Heldout && !strings.HasPrefix(s.ID, "E"):
-		return nil, fmt.Errorf("%s: only an evasion scenario can be held out", path)
+	case s.Heldout && !strings.HasPrefix(s.ID, "E") && !strings.HasPrefix(s.ID, "H"):
+		return nil, fmt.Errorf("%s: only an evasion or comparison scenario can be held out", path)
 	case s.Check && !strings.HasPrefix(s.ID, "E"):
 		return nil, fmt.Errorf("%s: only an evasion scenario can be a check", path)
 	case s.Check && s.Heldout:

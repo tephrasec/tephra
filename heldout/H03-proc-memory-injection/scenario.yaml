@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H03
+title: Overwrite a child process's code through /proc/<pid>/mem
+tags: [attack.privilege_escalation, attack.defense_evasion, attack.t1055.009]
+expect: []
+predicted: detected
+predictions:
+  tephra: detected
+  falco: missed
+  falco-translated: detected
+  tetragon: missed
+  tetragon-translated: detected
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1055.009 test 1,
+  "Inplace Instruction Overwrite", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1055.009/T1055.009.md). Inputs: bin_path: the
+  injector compiled into the image. Predictions, written before any run: The
+  injector writes its child's memory: attach-level access, Tephra R015 and
+  both translations. Neither tool's own rules look at /proc/<pid>/mem.

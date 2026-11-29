@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H01
+title: Dump another process's heap through /proc/<pid>/mem with dd
+tags: [attack.credential_access, attack.t1003.007]
+expect: []
+predicted: detected
+predictions:
+  tephra: detected
+  falco: missed
+  falco-translated: detected
+  tetragon: missed
+  tetragon-translated: detected
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1003.007 test 1,
+  "Dump individual process memory with sh (Local)", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1003.007/T1003.007.md). Inputs: none changed.
+  Predictions, written before any run: Tephra R015 and both translations of
+  it: reading another process's memory is attach-level access. Neither
+  tool's own rules look at /proc/<pid>/mem.
