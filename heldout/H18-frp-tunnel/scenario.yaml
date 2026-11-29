@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H18
+title: Start an frp reverse proxy client
+tags: [attack.command_and_control, attack.t1572]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: missed
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1572 test 8, "Install
+  and Run frpc Reverse Proxy Client", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1572/T1572.md). Inputs: frp_path:
+  /opt/ExternalPayloads/frp in the image; server 127.0.0.1:7000 as the
+  test's defaults. Predictions, written before any run: A program from the
+  image starting and connecting on loopback; no setup has a rule for it.

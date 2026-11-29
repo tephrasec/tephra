@@ -117,6 +117,15 @@ func (r *Result) Verdict() string {
 			return "refused-in-dry-run"
 		}
 	}
+	// A scenario that names no rule (the held-out set of the sensor
+	// comparison) is judged only by what any rule noticed: an empty list of
+	// expected rules must never read as all of them having fired.
+	if len(r.Rules) == 0 {
+		if r.Heldout && len(r.Noticed) > 0 {
+			return Detected
+		}
+		return Missed
+	}
 	worst := Detected
 	for _, rr := range r.Rules {
 		switch rr.Verdict {

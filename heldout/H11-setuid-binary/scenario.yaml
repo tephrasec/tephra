@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H11
+title: Compile a program, make it setuid root and run it
+tags: [attack.privilege_escalation, attack.defense_evasion, attack.t1548.001]
+expect: []
+predicted: detected
+predictions:
+  tephra: detected
+  falco: detected
+  falco-translated: detected
+  tetragon: detected
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1548.001 test 1,
+  "Make and modify binary from C source", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1548.001/T1548.001.md). Inputs: payload: the
+  test's hello.c, from the image. Predictions, written before any run:
+  Running a file built after the container started: Tephra R032 and its
+  Falco translation, Falco's drift and setuid rules, Tetragon's /tmp
+  execution filter. The Tetragon translation has no drift rule.

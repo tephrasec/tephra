@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H13
+title: Search the filesystem for AWS credential files
+tags: [attack.credential_access, attack.t1552.001]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: missed
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1552.001 test 1,
+  "Find AWS credentials", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1552.001/T1552.001.md). Inputs: none changed;
+  the image holds a fake credentials file for it to find. Predictions,
+  written before any run: A find over the filesystem. Falco's AWS rule needs
+  the command line to end with .aws/credentials, and this one ends with
+  -type f.

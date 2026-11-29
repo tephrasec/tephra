@@ -131,6 +131,9 @@ evasions Tephra was fixed against.
 
 ## Validity guards
 
+- **The harness's own actions are not detections.** The harness starts a shell in each scenario's
+  pod to run it. Each lab first runs a no-op scenario through the same path, three times; a rule that
+  fires on it is excluded from that lab's scoring, and the exclusions are published with the results.
 - **The measuring tools are part of the experiment.** Every helper the run adds (log capture, the
   harness, monitors) is tested through its whole life before the counted run, and a guard watches the
   load and process count of each node for the whole run against its idle baseline. If the guard
@@ -160,4 +163,6 @@ evasions Tephra was fixed against.
 
 ## Changes after the first counted run
 
-None yet.
+None yet. Before it, on 30 November: the no-op scenario was added to the validity guards, once
+writing the held-out predictions showed that "any rule" scoring would otherwise credit a tool for
+rules that fire on the harness's own shell.

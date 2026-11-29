@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: Pod
+metadata:
+  name: victim
+  labels:
+    app: victim
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: victim
+      image: tephra/heldout:dev
+      imagePullPolicy: Never
+      securityContext:
+        runAsUser: 0
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi

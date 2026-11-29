@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H14
+title: Search the shell history for passwords
+tags: [attack.credential_access, attack.t1552.003]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: missed
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1552.003 test 1,
+  "Search Through Bash History", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1552.003/T1552.003.md). Inputs: none changed;
+  the image holds a history with a password in it. Predictions, written
+  before any run: cat and grep on a history file. Falco's password search
+  needs grep_more, which its shipped rules leave off.

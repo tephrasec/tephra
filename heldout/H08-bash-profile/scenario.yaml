@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H08
+title: Add a command to root's .bash_profile
+tags: [attack.persistence, attack.t1546.004]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1546.004 test 1, "Add
+  command to .bash_profile", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1546.004/T1546.004.md). Inputs: none changed.
+  Predictions, written before any run: Falco's shell configuration rule; no
+  Tephra rule watches shell startup files.

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H06
+title: Guess a sudo password from a list
+tags: [attack.credential_access, attack.t1110.001]
+expect: []
+predicted: detected
+predictions:
+  tephra: detected
+  falco: detected
+  falco-translated: detected
+  tetragon: detected
+  tetragon-translated: detected
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1110.001 test 5,
+  "SUDO Brute Force - Debian", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1110.001/T1110.001.md). Inputs: remote_url:
+  the same script at the pinned commit, served by the lab endpoint c2,
+  instead of raw.githubusercontent.com. Predictions, written before any run:
+  The script is fetched with curl (R004 and its translations, Falco's remote
+  file copy rule); sudo run by an ordinary user changes its uid, which
+  Tetragon's library reports.

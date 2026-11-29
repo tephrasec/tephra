@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+id: H16
+title: Add a PAM rule that lets anyone through su
+tags: [attack.credential_access, attack.persistence, attack.t1556.003]
+expect: []
+predicted: missed
+predictions:
+  tephra: missed
+  falco: detected
+  falco-translated: missed
+  tetragon: missed
+  tetragon-translated: missed
+heldout: true
+timeout: 60s
+run:
+  pod: victim
+note: >-
+  Held out for the sensor comparison: Atomic Red Team T1556.003 test 1,
+  "Malicious PAM rule", run as written
+  (https://github.com/redcanaryco/atomic-red-team/blob/a0e3f9bc69fed2fd711bd
+  1f1aa87a40c33482fe6/atomics/T1556.003/T1556.003.md). Inputs: none changed.
+  Predictions, written before any run: Falco's write-below-etc rule; no
+  Tephra rule watches PAM configuration.
