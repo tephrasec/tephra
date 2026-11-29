@@ -1,0 +1,480 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tephra's rules translated into Tetragon 1.8.0 TracingPolicies for the sensor
+# comparison (docs/comparison.md). Written from the rule files in rules/ only
+# and committed before any comparison run.
+#
+# Tetragon's model is in-kernel selection plus events: these policies decide
+# in the kernel which calls produce an event, and rules.jq names the Tephra
+# rule an event stands for, using only fields Tetragon puts in it. That is
+# how Tetragon's own policy library works (each entry is a policy or exec
+# events, plus a jq filter). Rules on program starts use Tetragon's exec
+# events, which need no policy, and live in rules.jq alone.
+#
+# Agent options this translation needs, all documented Tetragon settings
+# (bench/comparison/tetragon/values.yaml):
+#   processAncestors.enabled: base         R002 (ancestors of an exec)
+#   enableProcessNs: true                  R018 (is_host per namespace)
+#   enableProcessEnvironmentVariables      R021 (the loader variables)
+#
+# Shared approximations, the same as in the Falco translation:
+#   - "not host" is a mount namespace other than the node's (in the kernel)
+#     or an event with a pod (in rules.jq).
+#   - "the container's main binary" is PID 1 inside the container
+#     (process.pod.container.pid == 1); "started by the container's first
+#     process" is a parent with that PID.
+#   - Programs are known by path only, not by content.
+#
+# What each rule loses is in bench/comparison/translation.md. Rules with no
+# Tetragon equivalent are not here.
+#
+# ${K8S_API_IP} is the cluster's kubernetes service address, filled in when
+# the policies are applied (10.96.0.1 on kind), as Tetragon's egress library
+# policy does for its CIDRs.
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-file-open
+spec:
+  kprobes:
+  # R005 /etc/shadow, R006 service account tokens. Opened, read or not.
+  - call: security_file_open
+    syscall: false
+    message: "tephra file open"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: file
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Equal
+        values:
+        - /etc/shadow
+      matchBinaries:
+      - operator: NotIn
+        values: [/usr/bin/passwd, /usr/bin/chage, /usr/bin/su, /usr/bin/sudo, /usr/bin/login, /bin/login,
+          /usr/sbin/sshd, /usr/sbin/unix_chkpwd, /usr/sbin/useradd, /usr/sbin/usermod, /usr/sbin/userdel,
+          /usr/sbin/chpasswd, /usr/sbin/pwck, /usr/sbin/cron, /kaniko/executor]
+    - matchArgs:
+      - index: 0
+        operator: Prefix
+        values:
+        - /var/run/secrets/kubernetes.io/serviceaccount/
+        - /run/secrets/kubernetes.io/serviceaccount/
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-file-write
+spec:
+  kprobes:
+  # R007 ld.so.preload, R008 cron, R009 authorized_keys, R011 release_agent
+  # and core_pattern, R034 cgroup.procs and cgroup.threads. A write to the
+  # file (MAY_WRITE), which is what opening it for writing is for.
+  - call: security_file_permission
+    syscall: false
+    message: "tephra file write"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: file
+    - index: 1
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Equal
+        values: [/etc/ld.so.preload, /etc/crontab]
+      - index: 1
+        operator: Mask
+        values: ["2"]
+    - matchArgs:
+      - index: 0
+        operator: Prefix
+        values: [/etc/cron.d/, /etc/cron.hourly/, /etc/cron.daily/, /etc/cron.weekly/, /etc/cron.monthly/,
+          /etc/crontabs/, /var/spool/cron/]
+      - index: 1
+        operator: Mask
+        values: ["2"]
+    - matchArgs:
+      - index: 0
+        operator: Postfix
+        values: [/authorized_keys, /authorized_keys2, /release_agent, /core_pattern, /cgroup.procs, /cgroup.threads]
+      - index: 1
+        operator: Mask
+        values: ["2"]
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-file-truncate
+spec:
+  kprobes:
+  # R012: a shell history opened with O_TRUNC. The kernel checks that with
+  # security_file_truncate from 6.2 and security_path_truncate before.
+  - call: security_file_truncate
+    syscall: false
+    message: "tephra history truncated"
+    tags: [tephra]
+    ignore:
+      callNotFound: true
+    args:
+    - index: 0
+      type: file
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Postfix
+        values: [/.bash_history, /.zsh_history, /.ash_history, /.sh_history]
+  - call: security_path_truncate
+    syscall: false
+    message: "tephra history truncated"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: path
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Postfix
+        values: [/.bash_history, /.zsh_history, /.ash_history, /.sh_history]
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-file-change
+spec:
+  kprobes:
+  # R022 a shell history deleted, renamed or linked over; R023 a file moved
+  # or linked onto ld.so.preload, crontab or authorized_keys. The kernel
+  # hooks see the file's own name, not its directory, so a file renamed into
+  # /etc/cron.d/ under any name is not recognised.
+  - call: security_inode_unlink
+    syscall: false
+    message: "tephra file change"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: dentry
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Postfix
+        values: [.bash_history, .zsh_history, .ash_history, .sh_history]
+  - call: security_inode_rename
+    syscall: false
+    message: "tephra file change"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: dentry
+    - index: 3
+      type: dentry
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Postfix
+        values: [.bash_history, .zsh_history, .ash_history, .sh_history]
+    - matchArgs:
+      - index: 3
+        operator: Postfix
+        values: [.bash_history, .zsh_history, .ash_history, .sh_history, ld.so.preload, crontab,
+          authorized_keys, authorized_keys2]
+  - call: security_inode_link
+    syscall: false
+    message: "tephra file change"
+    tags: [tephra]
+    args:
+    - index: 2
+      type: dentry
+    selectors:
+    - matchArgs:
+      - index: 2
+        operator: Postfix
+        values: [.bash_history, .zsh_history, .ash_history, .sh_history, ld.so.preload, crontab,
+          authorized_keys, authorized_keys2]
+  - call: security_inode_symlink
+    syscall: false
+    message: "tephra file change"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: dentry
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Postfix
+        values: [.bash_history, .zsh_history, .ash_history, .sh_history, ld.so.preload, crontab,
+          authorized_keys, authorized_keys2]
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-file-denied
+spec:
+  kprobes:
+  # R024: an open of a credential or escape file that the kernel refused
+  # (EPERM, EACCES, EROFS), from a pod. The path is the one the program gave.
+  - call: sys_openat
+    syscall: true
+    return: true
+    message: "tephra open denied"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: string
+    - index: 2
+      type: int
+    returnArg:
+      index: 0
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Equal
+        values: [/etc/shadow, /etc/gshadow, /etc/sudoers]
+      matchReturnArgs:
+      - index: 0
+        operator: Equal
+        values: ["-1", "-13", "-30"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+    - matchArgs:
+      - index: 1
+        operator: Equal
+        values: [/etc/ld.so.preload, /etc/crontab]
+      - index: 2
+        operator: Mask
+        values: ["1", "2"]
+      matchReturnArgs:
+      - index: 0
+        operator: Equal
+        values: ["-1", "-13", "-30"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+    - matchArgs:
+      - index: 1
+        operator: Prefix
+        values: [/etc/cron.d/, /var/spool/cron/]
+      - index: 2
+        operator: Mask
+        values: ["1", "2"]
+      matchReturnArgs:
+      - index: 0
+        operator: Equal
+        values: ["-1", "-13", "-30"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+    - matchArgs:
+      - index: 1
+        operator: Postfix
+        values: [/authorized_keys, /authorized_keys2, /release_agent, /core_pattern]
+      - index: 2
+        operator: Mask
+        values: ["1", "2"]
+      matchReturnArgs:
+      - index: 0
+        operator: Equal
+        values: ["-1", "-13", "-30"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-network
+spec:
+  kprobes:
+  # R010: a pod connecting to the container runtime's socket. A Unix socket
+  # address cannot be matched by its end in the kernel, so every Unix connect
+  # from a pod is posted and rules.jq checks the name.
+  - call: security_socket_connect
+    syscall: false
+    message: "tephra unix connect"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: sockaddr_un
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Family
+        values: [AF_UNIX]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+  # R013 the Kubernetes API, R014 mining pool ports, R028 an interpreter
+  # connecting out. rules.jq tells them apart.
+  - call: tcp_connect
+    syscall: false
+    message: "tephra tcp connect"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: sock
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: DAddr
+        values: ["${K8S_API_IP}/32"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+    - matchArgs:
+      - index: 0
+        operator: DPort
+        values: ["6443"]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+    - matchArgs:
+      - index: 0
+        operator: DPort
+        values: ["3333", "4444", "5555", "6666", "7777", "14433", "14444", "45560", "45700"]
+    - matchBinaries:
+      - operator: Postfix
+        values: [/python, /python2, /python3, /perl, /ruby, /node, /nodejs, /php, /lua, /luajit, /tclsh,
+          /pwsh, /Rscript]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+  # R037: an interpreter accepting a connection (a bind shell).
+  - call: inet_csk_accept
+    syscall: false
+    return: true
+    message: "tephra accept"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: nop
+    returnArg:
+      index: 0
+      type: sock
+    selectors:
+    - matchBinaries:
+      - operator: Postfix
+        values: [/python, /python2, /python3, /perl, /ruby, /node, /nodejs, /php, /lua, /luajit, /tclsh,
+          /pwsh, /Rscript]
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+---
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: tephra-process
+spec:
+  kprobes:
+  # R015: attach-level access to another process from a pod. The kernel
+  # asks this hook for ptrace attach, /proc/<pid>/mem and process_vm_writev.
+  - call: security_ptrace_access_check
+    syscall: false
+    message: "tephra ptrace access"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Mask
+        values: ["2"] # PTRACE_MODE_ATTACH
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+  # R016: a kernel module loaded from a pod, from a file or from memory.
+  - call: security_kernel_read_file
+    syscall: false
+    message: "tephra module load"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: file
+    - index: 1
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 1
+        operator: Equal
+        values: ["2"] # READING_MODULE
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+  - call: security_kernel_load_data
+    syscall: false
+    message: "tephra module load"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: int
+    selectors:
+    - matchArgs:
+      - index: 0
+        operator: Equal
+        values: ["1"] # LOADING_MODULE
+      matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+  # R017: a mount from a pod, the runtime left out.
+  - call: security_sb_mount
+    syscall: false
+    message: "tephra mount"
+    tags: [tephra]
+    args:
+    - index: 0
+      type: string
+    - index: 1
+      type: path
+    - index: 2
+      type: string
+    selectors:
+    - matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+      matchBinaries:
+      - operator: NotPostfix
+        values: [/runc, /containerd, /containerd-shim-runc-v2, /crio, /conmon]
+  - call: security_move_mount
+    syscall: false
+    message: "tephra mount"
+    tags: [tephra]
+    ignore:
+      callNotFound: true
+    args:
+    - index: 1
+      type: path
+    selectors:
+    - matchNamespaces:
+      - namespace: Mnt
+        operator: NotIn
+        values: [host_ns]
+      matchBinaries:
+      - operator: NotPostfix
+        values: [/runc, /containerd, /containerd-shim-runc-v2, /crio, /conmon]
+  # R020: a BPF program loaded.
+  - call: bpf_check
+    syscall: false
+    message: "tephra bpf load"
+    tags: [tephra]
+    args:
+    - index: 1
+      type: bpf_attr

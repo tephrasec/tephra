@@ -1,0 +1,359 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tephra's 37 rules, translated into Falco's rule language for the sensor
+# comparison (docs/comparison.md). Written from the rule files in rules/ only,
+# for Falco 0.45.2 (libs 0.26.1, modern eBPF driver, container plugin), and
+# committed before any comparison run.
+#
+# Each rule carries the Tephra rule ID as a tag and as the first word of its
+# output, which is how the harness scores it. Levels map as: low NOTICE,
+# medium WARNING, high ERROR, critical CRITICAL.
+#
+# What a translation cannot express is listed per rule in
+# bench/comparison/translation.md: "partial" rules say what they lose, and
+# rules with no Falco equivalent are not here at all. Nothing is added that
+# the Tephra rule does not say.
+#
+# Shared approximations, the same in every rule:
+#   - "not host" (Tephra: the process belongs to a pod) is container.id != host.
+#   - "the container's main binary" (Tephra: the first program the container
+#     runs that is not the runtime) is the process whose PID inside its
+#     container is 1 (proc.vpid = 1). A main binary that is not PID 1, such as
+#     an app started by a shell entrypoint, is not left out here.
+#   - "started by the container's first process" is proc.pvpid = 1.
+#   - Programs are known by name only; Falco does not recognise a program by
+#     its content, so a renamed or busybox shell is not a shell here.
+#   - "the runtime" is runc and the container runtime, by name.
+
+- macro: tephra_exec
+  condition: evt.type in (execve, execveat) and evt.dir = <
+
+- macro: tephra_open
+  condition: evt.type in (open, openat, openat2) and evt.dir = <
+
+- macro: tephra_open_ok
+  condition: tephra_open and evt.res >= 0
+
+- macro: tephra_open_write
+  condition: tephra_open_ok and evt.is_open_write = true
+
+- macro: tephra_connect
+  condition: evt.type = connect and evt.dir = <
+
+- macro: tephra_in_pod
+  condition: container.id != host
+
+- macro: tephra_main
+  condition: proc.vpid = 1
+
+- macro: tephra_runtime
+  condition: proc.name in (runc, "runc:[0:PARENT]", "runc:[1:CHILD]", "runc:[2:INIT]", containerd, containerd-shim, containerd-shim-runc-v2, crio, conmon)
+
+- list: tephra_shells
+  items: [sh, bash, dash, zsh, ash, ksh, mksh, yash, fish, tcsh, csh, hush]
+
+- list: tephra_interpreters
+  items: [python, python2, python3, perl, ruby, node, nodejs, php, lua, luajit, tclsh, pwsh, Rscript]
+
+- macro: tephra_interpreter
+  condition: >-
+    (proc.name in (tephra_interpreters) or proc.name startswith python3. or proc.name startswith perl5
+    or proc.name startswith ruby3 or proc.name startswith php8 or proc.name startswith lua5)
+
+- macro: tephra_parent_interpreter
+  condition: >-
+    (proc.pname in (tephra_interpreters) or proc.pname startswith python3. or proc.pname startswith perl5
+    or proc.pname startswith ruby3 or proc.pname startswith php8 or proc.pname startswith lua5)
+
+- macro: tephra_stdio_socket
+  condition: proc.stdin.type in (ipv4, ipv6, unix) and proc.stdout.type in (ipv4, ipv6, unix)
+
+- macro: tephra_k8s_api
+  condition: >-
+    (fd.sip.name = "kubernetes.default.svc.cluster.local" or fd.sip.name = "kubernetes.default.svc"
+    or fd.sport = 6443)
+
+# --- exec -------------------------------------------------------------------
+
+- rule: R001 Shell with socket stdio
+  desc: An interactive shell wired to a socket. Partial - by name only.
+  condition: tephra_exec and proc.name in (tephra_shells) and tephra_stdio_socket
+  output: R001 shell with socket stdio (exe=%proc.exepath cmdline=%proc.cmdline stdin=%proc.stdin.type ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R001]
+
+- rule: R002 Shell under a server
+  desc: A shell anywhere below a server process. Partial - by name only.
+  condition: >-
+    tephra_exec and proc.name in (tephra_shells)
+    and proc.aname in (nginx, apache2, httpd, php-fpm, php, node, java, python, python3, ruby,
+    gunicorn, uwsgi, haproxy, envoy, caddy, lighttpd, redis-server, postgres, mysqld, mongod)
+  output: R002 shell under a server (exe=%proc.exepath cmdline=%proc.cmdline parent=%proc.pexepath ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R002]
+
+- rule: R003 Fileless exec
+  desc: A binary run from an anonymous memory file or a /proc fd path. Partial - a binary deleted before it ran is not seen.
+  condition: >-
+    tephra_exec and not tephra_runtime
+    and (proc.is_exe_from_memfd = true or proc.exepath startswith "/memfd:"
+    or proc.exepath startswith /proc/self/fd/ or proc.exepath startswith /dev/fd/)
+  output: R003 fileless exec (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R003]
+
+- rule: R004 Download tool in container
+  desc: curl, wget or a package manager run in a container. Partial - by name only.
+  condition: >-
+    tephra_exec and tephra_in_pod
+    and proc.name in (curl, wget, apt, apt-get, dpkg, apk, yum, dnf, microdnf, pip, pip3)
+  output: R004 download tool in container (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: NOTICE
+  tags: [tephra, R004]
+
+- rule: R021 Dynamic loader environment
+  desc: A program started with LD_PRELOAD, LD_AUDIT or LD_LIBRARY_PATH. Partial - an environment too long to read is not reported.
+  condition: >-
+    tephra_exec and tephra_in_pod
+    and (proc.env contains "LD_PRELOAD=" or proc.env contains "LD_AUDIT=" or proc.env contains "LD_LIBRARY_PATH=")
+  output: R021 dynamic loader environment (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R021]
+
+- rule: R027 Socket stdio exec
+  desc: Any program started with a socket on stdin and stdout, other than the container's main binary.
+  condition: tephra_exec and tephra_in_pod and tephra_stdio_socket and not (tephra_main or tephra_runtime)
+  output: R027 socket stdio exec (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R027]
+
+- rule: R029 Interpreter gives a terminal
+  desc: A program given a pseudo-terminal by an interpreter that is not the container's application.
+  condition: >-
+    tephra_exec and tephra_in_pod and proc.tty != 0 and tephra_parent_interpreter
+    and proc.pvpid != 1 and not tephra_runtime
+  output: R029 interpreter gives a terminal (exe=%proc.exepath cmdline=%proc.cmdline parent=%proc.pexepath ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R029]
+
+- rule: R032 Exec not in image
+  desc: A container executed a file written or replaced after it started (the overlay's upper layer).
+  condition: tephra_exec and tephra_in_pod and proc.is_exe_upper_layer = true and not tephra_runtime
+  output: R032 exec not in image (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R032]
+
+- rule: R035 Stranger in the sensor's container
+  desc: A program started in Falco's own container that is not Falco.
+  condition: tephra_exec and container.name = falco and not proc.exepath = /usr/bin/falco and not tephra_runtime
+  output: R035 stranger in the sensor's container (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: CRITICAL
+  tags: [tephra, R035]
+
+# --- files ------------------------------------------------------------------
+
+- rule: R005 Shadow read
+  desc: /etc/shadow opened by a program outside the login and account tools. Partial - by path; a hard link under another name is not seen.
+  condition: >-
+    tephra_open_ok and fd.name = /etc/shadow
+    and not (proc.exepath in (/usr/bin/passwd, /usr/bin/chage, /usr/bin/su, /usr/bin/sudo, /usr/bin/login,
+    /bin/login, /usr/sbin/sshd, /usr/sbin/unix_chkpwd, /usr/sbin/useradd, /usr/sbin/usermod, /usr/sbin/userdel,
+    /usr/sbin/chpasswd, /usr/sbin/pwck, /usr/sbin/cron, /kaniko/executor)
+    and proc.is_exe_upper_layer = false)
+  output: R005 shadow read (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R005]
+
+- rule: R006 Service account token read
+  desc: A service account token read by a program other than the container's main binary. Partial - by the standard path only.
+  condition: >-
+    tephra_open_ok
+    and (fd.name startswith /var/run/secrets/kubernetes.io/serviceaccount/
+    or fd.name startswith /run/secrets/kubernetes.io/serviceaccount/)
+    and fd.name endswith /token and not tephra_main
+  output: R006 service account token read (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R006]
+
+- rule: R007 ld.so.preload write
+  desc: /etc/ld.so.preload opened for writing.
+  condition: tephra_open_write and fd.name = /etc/ld.so.preload
+  output: R007 ld.so.preload write (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R007]
+
+- rule: R008 Cron write
+  desc: A cron table opened for writing.
+  condition: >-
+    tephra_open_write
+    and (fd.name = /etc/crontab or fd.name startswith /etc/cron.d/ or fd.name startswith /etc/cron.hourly/
+    or fd.name startswith /etc/cron.daily/ or fd.name startswith /etc/cron.weekly/
+    or fd.name startswith /etc/cron.monthly/ or fd.name startswith /etc/crontabs/
+    or fd.name startswith /var/spool/cron/)
+  output: R008 cron write (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R008]
+
+- rule: R009 authorized_keys write
+  desc: An SSH authorized_keys file opened for writing.
+  condition: tephra_open_write and (fd.name endswith /authorized_keys or fd.name endswith /authorized_keys2)
+  output: R009 authorized_keys write (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R009]
+
+- rule: R011 release_agent or core_pattern write
+  desc: A file that names a program the kernel runs on the host, opened for writing.
+  condition: tephra_open_write and (fd.name endswith /release_agent or fd.name endswith /core_pattern)
+  output: R011 release_agent or core_pattern write (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: CRITICAL
+  tags: [tephra, R011]
+
+- rule: R012 Shell history truncated
+  desc: A shell history file opened for truncation.
+  condition: >-
+    tephra_open_ok and evt.arg.flags contains O_TRUNC
+    and (fd.name endswith /.bash_history or fd.name endswith /.zsh_history
+    or fd.name endswith /.ash_history or fd.name endswith /.sh_history)
+  output: R012 shell history truncated (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: NOTICE
+  tags: [tephra, R012]
+
+- rule: R022 Shell history removed
+  desc: A shell history file deleted, renamed away or replaced by a link. Partial - truncate(2) is not seen.
+  condition: >-
+    ((evt.type in (unlink, unlinkat) and evt.dir = < and evt.res = 0
+      and (fs.path.name endswith /.bash_history or fs.path.name endswith /.zsh_history
+      or fs.path.name endswith /.ash_history or fs.path.name endswith /.sh_history))
+    or (evt.type in (rename, renameat, renameat2, link, linkat, symlink, symlinkat) and evt.dir = < and evt.res = 0
+      and (fs.path.source endswith /.bash_history or fs.path.source endswith /.zsh_history
+      or fs.path.source endswith /.ash_history or fs.path.source endswith /.sh_history
+      or fs.path.target endswith /.bash_history or fs.path.target endswith /.zsh_history
+      or fs.path.target endswith /.ash_history or fs.path.target endswith /.sh_history)))
+  output: R022 shell history removed (file=%fs.path.name src=%fs.path.source dst=%fs.path.target exe=%proc.exepath ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: NOTICE
+  tags: [tephra, R022]
+
+- rule: R023 Sensitive file replaced
+  desc: A file moved or linked onto ld.so.preload, a cron table or authorized_keys.
+  condition: >-
+    evt.type in (rename, renameat, renameat2, link, linkat, symlink, symlinkat) and evt.dir = < and evt.res = 0
+    and (fs.path.target = /etc/ld.so.preload or fs.path.target = /etc/crontab
+    or fs.path.target startswith /etc/cron.d/ or fs.path.target startswith /etc/cron.hourly/
+    or fs.path.target startswith /etc/cron.daily/ or fs.path.target startswith /etc/cron.weekly/
+    or fs.path.target startswith /etc/cron.monthly/ or fs.path.target startswith /etc/crontabs/
+    or fs.path.target startswith /var/spool/cron/
+    or fs.path.target endswith /authorized_keys or fs.path.target endswith /authorized_keys2)
+  output: R023 sensitive file replaced (src=%fs.path.source dst=%fs.path.target exe=%proc.exepath ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R023]
+
+- rule: R024 Sensitive file denied
+  desc: A container's attempt to open a credential, preload, cron, key or escape file that the kernel refused.
+  condition: >-
+    tephra_open and tephra_in_pod and evt.res in (EACCES, EPERM, EROFS)
+    and (fs.path.name in (/etc/shadow, /etc/gshadow, /etc/sudoers)
+    or ((fs.path.name = /etc/ld.so.preload or fs.path.name startswith /etc/cron.d/
+      or fs.path.name startswith /var/spool/cron/ or fs.path.name = /etc/crontab
+      or fs.path.name endswith /authorized_keys or fs.path.name endswith /authorized_keys2
+      or fs.path.name endswith /release_agent or fs.path.name endswith /core_pattern)
+      and (evt.arg.flags contains O_WRONLY or evt.arg.flags contains O_RDWR)))
+  output: R024 sensitive file denied (file=%fs.path.name res=%evt.res exe=%proc.exepath ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R024]
+
+- rule: R034 Cgroup move
+  desc: A process in a pod writes a cgroup.procs or cgroup.threads file.
+  condition: >-
+    tephra_open_write and tephra_in_pod and not tephra_runtime
+    and (fd.name endswith /cgroup.procs or fd.name endswith /cgroup.threads)
+  output: R034 cgroup move (file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R034]
+
+# --- network ----------------------------------------------------------------
+
+- rule: R010 Container runtime socket
+  desc: A pod connects to the container runtime's socket.
+  condition: >-
+    tephra_connect and tephra_in_pod and fd.type = unix
+    and (fd.name endswith /containerd.sock or fd.name endswith /docker.sock or fd.name endswith /crio.sock
+    or fd.name endswith /cri-dockerd.sock or fd.name endswith /dockershim.sock or fd.name endswith /podman.sock)
+  output: R010 container runtime socket (socket=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: CRITICAL
+  tags: [tephra, R010]
+
+- rule: R013 Kubernetes API from an unexpected binary
+  desc: A program other than the container's main binary connects to the Kubernetes API.
+  condition: tephra_connect and tephra_in_pod and fd.type in (ipv4, ipv6) and tephra_k8s_api and not tephra_main
+  output: R013 kubernetes api from an unexpected binary (dest=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R013]
+
+- rule: R014 Mining pool port
+  desc: A TCP connection to a port mining pools use.
+  condition: tephra_connect and fd.l4proto = tcp and fd.sport in (3333, 4444, 5555, 6666, 7777, 14433, 14444, 45560, 45700)
+  output: R014 mining pool port (dest=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: NOTICE
+  tags: [tephra, R014]
+
+- rule: R028 Interpreter connects out
+  desc: A script interpreter that is not the container's application makes an outbound connection.
+  condition: >-
+    tephra_connect and tephra_in_pod and fd.type in (ipv4, ipv6) and tephra_interpreter
+    and not (tephra_main or proc.pvpid = 1 or tephra_runtime)
+  output: R028 interpreter connects out (dest=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R028]
+
+- rule: R037 Interpreter accepts
+  desc: A script interpreter that is not the container's application accepts a connection (a bind shell).
+  condition: >-
+    evt.type in (accept, accept4) and evt.dir = < and evt.res >= 0 and tephra_in_pod
+    and fd.type in (ipv4, ipv6) and tephra_interpreter
+    and not (tephra_main or proc.pvpid = 1 or tephra_runtime)
+  output: R037 interpreter accepts (conn=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: WARNING
+  tags: [tephra, R037]
+
+# --- process and kernel -----------------------------------------------------
+
+- rule: R015 Ptrace attach
+  desc: A process in a container asks for attach-level access to another process. Partial - process_vm_writev is not seen.
+  condition: >-
+    tephra_in_pod and evt.dir = <
+    and ((evt.type = ptrace and evt.arg.request in (PTRACE_ATTACH, PTRACE_SEIZE, PTRACE_POKETEXT, PTRACE_POKEDATA, PTRACE_POKEUSR))
+    or (evt.type in (open, openat, openat2) and fd.name glob "/proc/*/mem"))
+  output: R015 ptrace attach (request=%evt.arg.request target=%evt.arg.pid file=%fd.name exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R015]
+
+- rule: R016 Module load from a container
+  desc: A container loads a kernel module.
+  condition: evt.type in (init_module, finit_module) and evt.dir = < and tephra_in_pod
+  output: R016 module load from a container (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: CRITICAL
+  tags: [tephra, R016]
+
+- rule: R017 Mount in a container
+  desc: A process in a container mounts a filesystem. Partial - the newer mount API (fsmount, move_mount) is not seen.
+  condition: evt.type = mount and evt.dir = < and tephra_in_pod and not tephra_runtime
+  output: R017 mount in a container (dest=%fs.path.target exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R017]
+
+- rule: R018 setns into a host namespace
+  desc: A process in a pod enters a namespace of the node. Partial - only namespaces opened through /proc/1/ns are known to be the node's.
+  condition: evt.type = setns and evt.dir = < and tephra_in_pod and fd.name startswith /proc/1/ns/
+  output: R018 setns into a host namespace (ns=%fd.name exe=%proc.exepath cmdline=%proc.cmdline k8sns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: CRITICAL
+  tags: [tephra, R018]
+
+- rule: R020 BPF program loaded
+  desc: A BPF program loaded by anything other than the runtime or systemd on the node, or the sensor.
+  condition: >-
+    evt.type = bpf and evt.dir = < and evt.arg.cmd = BPF_PROG_LOAD
+    and not (container.id = host and proc.name in (runc, containerd, systemd, dockerd, crio))
+    and not proc.name = falco
+  output: R020 bpf program loaded (exe=%proc.exepath cmdline=%proc.cmdline ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id)
+  priority: ERROR
+  tags: [tephra, R020]
