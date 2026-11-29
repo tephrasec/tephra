@@ -92,7 +92,8 @@ Tephra's rules were written knowing A01 to A22, and its fixes knowing E01 to E27
 know all of them. So, before any comparison run and after all three rule sets are frozen, a new set of
 attacks is written from the threat model's classes, not from any rule, and committed with a prediction
 for each tool. It is the only part of the results that no tool's rules were written for, and it is
-reported separately.
+reported separately. Its scenarios are numbered H01 onward, so they are never mistaken for the
+evasions Tephra was fixed against.
 
 ## Scoring
 
@@ -123,8 +124,10 @@ reported separately.
   workload it watches. Published as "AWS instances, 8 vCPUs, 16 GiB".
 - One three-node kind cluster per lab.
 - Kernels: upstream 5.15 (built from kernel.org), Canonical's 5.15 and Ubuntu's 7.0.
-- One tool and one setup per lab, so no sensor affects another's measurement. Labs run in the six
-  regions that offer c8a, in rounds.
+- One tool and one setup per lab, so no sensor affects another's measurement: per kernel, Tephra,
+  Falco own best, Falco translated, Tetragon own best and Tetragon translated, 15 labs in all, the
+  blocking runs on the Tephra and Tetragon-translated labs. Labs run in the six regions that offer
+  c8a, in three rounds.
 
 ## Validity guards
 
