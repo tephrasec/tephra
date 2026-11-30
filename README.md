@@ -35,14 +35,16 @@ Milestones follow section 10 of the design.
 | M10 Benchmarks | Done: the sensor's cost, in [docs/benchmarks.md](docs/benchmarks.md) |
 | M12 Enforcement | Done; kernel tests pass on 5.15, 6.8 and 7.0 |
 | M13 Correlation rules | Done; kernel tests pass on 5.15, 6.8 and 7.0 |
-| M14 Closing evasion classes | In progress: fixes by attack class done; re-run on 5.15 measured ([docs/runs](docs/runs/2026-11-22-5.15/)), 7.0 to do |
+| M14 Closing evasion classes | Done: fixes by attack class, re-run on 5.15 ([docs/runs](docs/runs/2026-11-22-5.15/)) |
+| Blind mode and file summaries | Done: the kernel refuses a short list of moves while the agent is down ([docs/runs](docs/runs/2026-11-26-blind/)) |
+| Release | `v0.1.0-rc.1` published: signed images and chart at `ghcr.io/tephrasec` |
 
 What works today: the agent watches process starts and exits, connections
 (IPv4, IPv6 and Unix sockets), opens of watched files, opens of those files
 that the kernel refused, watched files being deleted, renamed, replaced or
 linked, ptrace attach, credential changes, mounts, namespace switches, kernel
 module loads, BPF program loads and memfd creation on its node. It attributes
-each event to a pod, evaluates the 36 detection rules in [rules/](rules/), and writes events
+each event to a pod, evaluates the 37 detection rules in [rules/](rules/), and writes events
 and alerts as JSON lines on stdout. A collector forwards both to Loki, and a
 Grafana dashboard shows the alerts and the sensor's own health.
 
@@ -65,11 +67,11 @@ to the Kubernetes API (R026), each within 60 seconds in the same pod.
 
 Six rules can also block, off by default (see Enforcement below).
 
-[docs/evasion.md](docs/evasion.md) is the other side: eight attempts to get
-past the sensor, with what was predicted and what was measured, and a
-write-up per finding in [docs/evasions/](docs/evasions/). Three get past it
-today: a renamed shell (E01), a session inside an interpreter (E02), and
-acting while the agent is killed (E07).
+[docs/evasion.md](docs/evasion.md) is the other side: 27 attempts to get
+past the sensor (E01 to E27), with what was predicted and what was measured,
+and a write-up per finding in [docs/evasions/](docs/evasions/). In the last
+run of all 27 on Linux 5.15 (25 Nov 2026), 22 were detected, 1 only partly
+(E24) and 4 got past (E02, E11, E12, E13).
 
 [docs/benchmarks.md](docs/benchmarks.md) measures the cost against no
 sensor: four workloads, Tephra in three modes, five runs each on one EC2
@@ -119,7 +121,7 @@ export queue are on `/metrics`, port 9090 of each agent pod.
 A rule is a YAML file: one event type, named blocks of field tests, and a
 condition that combines the blocks, or a `sequence:` of two to four such
 steps in one process tree or pod within a time window. [rules/](rules/) holds
-R001 to R030 and R032 to R037; section 6 of the design describes the schema. Rules
+R001 to R030 and R032 to R038 (R031 is raised by the collector); section 6 of the design describes the schema. Rules
 can name what a binary is by its content (`process.identity`: shell,
 interpreter, download_tool) and whether it changed after its container
 started (`process.exe_modified`), not only its path.
